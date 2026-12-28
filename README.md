@@ -13,11 +13,24 @@ The merged model read **1,691 of 1,797 digits correctly**, eight more than the b
 
 All five copies started from one model trained on 823 images. Each learned from 600 different images. For comparison, one copy learned from all 3,000 new images together.
 
-| Model | Correct out of 1,797 | Accuracy |
-| --- | ---: | ---: |
-| Best of the five | 1,683 | 93.66% |
-| **Five merged** | **1,691** | **94.10%** |
-| All data together (pooled) | 1,692 | 94.16% |
+Four models guessed **4**. One guessed **9**. Their merged model correctly read **9**.
+
+```text
+        ▒▒██▓▓
+      ▓▓▒▒░░▓▓
+    ▓▓▒▒░░▓▓▓▓
+    ██▓▓████▒▒
+  ░░████▒▒▓▓░░
+        ░░▓▓
+        ▒▒▒▒
+        ▒▒▒▒
+```
+
+Correct predictions on 1,797 [UCI Optical Digits](https://doi.org/10.24432/C50P49)
+
+| Best solo | Vote | Merged | Pooled |
+| ---: | ---: | ---: | ---: |
+| 1,683 | 1,688 | **1,691** | 1,692 |
 
 The merged model beat all five individual models. Pooling the data got one more answer right. The computers exchanged **4,840 bytes per model**, or **24,200 bytes** before transfer overhead.
 
