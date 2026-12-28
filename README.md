@@ -8,7 +8,6 @@ The merged model read **1,691 of 1,797 digits correctly**, eight more than the b
 
 [![Five models merge into one. Accuracy rises from 93.66% for the best individual model to 94.10% for the merged model.](https://github.com/ubiubi18/tiny-federated-ai/releases/download/demo/merge.gif)](https://github.com/ubiubi18/tiny-federated-ai/releases/download/demo/mac-pi.mp4)
 
-[Watch the 20-second demo · silent MP4 · 480 KB](https://github.com/ubiubi18/tiny-federated-ai/releases/download/demo/mac-pi.mp4)
 
 ## The comparison
 
