@@ -1,23 +1,48 @@
-# Tiny federated AI
+# Integer-only federated learning in 280 characters
 
-A Mac trained three neural nets. A Raspberry Pi trained two. They averaged all five in opposite orders and got **identical weights and predictions**.
+Can a Mac and a Raspberry Pi teach each other to read handwritten digits?
 
-[train.py](train.py) fits the integer training and averaging rule into **280 characters**. Each copy starts from the same model trained on 823 digits, then learns from 600 different digits.
+The Mac trained three models. The Pi trained two. They exchanged *weights*, the numbers each model learned. Both computers averaged the five sets and got **the same model, down to the last byte**.
 
-| UCI Optical Digits | Correct |
-| --- | ---: |
-| Five models averaged | 1,691 / 1,797 (94.10%) |
-| One model trained on all the data | 1,692 / 1,797 (94.16%) |
+The merged model read **1,691 of 1,797 digits correctly**, eight more than the best model on its own.
 
-Each model has 1,210 signed 32-bit weights when saved. **4,840 bytes per model, 24,200 bytes exchanged** before framing and setup.
+[![Five models merge into one. Accuracy rises from 93.66% for the best individual model to 94.10% for the merged model.](https://github.com/ubiubi18/tiny-federated-ai/releases/download/demo/merge.gif)](https://github.com/ubiubi18/tiny-federated-ai/releases/download/demo/mac-pi.mp4)
+
+[Watch the 20-second demo · silent MP4 · 480 KB](https://github.com/ubiubi18/tiny-federated-ai/releases/download/demo/mac-pi.mp4)
+
+## The comparison
+
+All five copies started from one model trained on 823 images. Each learned from 600 different images. For comparison, one copy learned from all 3,000 new images together.
+
+| Model | Correct out of 1,797 | Accuracy |
+| --- | ---: | ---: |
+| Best of the five | 1,683 | 93.66% |
+| **Five merged** | **1,691** | **94.10%** |
+| All data together (pooled) | 1,692 | 94.16% |
+
+The merged model beat all five individual models. Pooling the data got one more answer right. The computers exchanged **4,840 bytes per model**, or **24,200 bytes** before transfer overhead.
+
+[train.py](train.py) trains and averages the models in **280 characters** of integer-only NumPy code. [demo.py](demo.py) handles setup, files and scoring.
+
+## Try it
+
+Run the full comparison on one computer with Python 3.
 
 ```sh
 python3 -m pip install numpy
 python3 demo.py
 ```
 
-For two computers, run `python3 demo.py mac` on one and `python3 demo.py pi` on the other. Exchange `mac.bin` and `pi.bin`. With both files in each directory, run `python3 demo.py mac.bin pi.bin` on the Mac and `python3 demo.py pi.bin mac.bin` on the Pi.
+For two computers, install NumPy on both. Run these steps from the repository folder.
 
-[demo.py](demo.py) downloads the same public data on each computer, prepares the starting model and checks the weights. This demo provides no data privacy.
+| Step | Mac | Raspberry Pi |
+| --- | --- | --- |
+| Train | `python3 demo.py mac` | `python3 demo.py pi` |
+| Exchange files | Copy `mac.bin` to the Pi | Copy `pi.bin` to the Mac |
+| Merge | `python3 demo.py mac.bin pi.bin` | `python3 demo.py pi.bin mac.bin` |
+
+Keep both files on each computer. They average in opposite orders, check the weights and print `merged 1691 / 1797`.
+
+Each computer downloads the public dataset. This demo provides no data privacy guarantee.
 
 [UCI Optical Digits](https://doi.org/10.24432/C50P49) · Alpaydin & Kaynak (1998) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
