@@ -1,4 +1,4 @@
-"""Train once per group. Exchange exact sums and round only after combining."""
+"""Train five models and reproduce both messages from the Mac and Pi."""
 from hashlib import sha256, shake_256
 from io import BytesIO
 from pathlib import Path
@@ -8,14 +8,14 @@ from zipfile import ZipFile
 import ssl
 import sys
 import numpy as np
+from exchange import Exchange
 
 RULE = Path(__file__).with_name("train.py")
 URL = "https://archive.ics.uci.edu/static/public/80/optical+recognition+of+handwritten+digits.zip"
-ROLES = {"mac": slice(3), "pi": slice(3, 5)}
-# SHA-256 from the native M1 Max and Raspberry Pi 4 run on 2026-12-28.
+# SHA-256 from the native M1 Max and Raspberry Pi 4 exchange on 2026-12-29.
 PACKETS = {
-    "mac.sum": "fdbdbb7f96e07795ca644fd3765ecee6d7216f256846fd07023c0d62b40a9722",
-    "pi.sum": "d354d2e47ec2875fba54db4b95332bcb31c90d79435c22fab9757318637b6fc6",
+    "mac.bin": "c85dccae38d8bf6107b436679d9f8174321b26400f7ca6b8e96bcdd89b2f6a89",
+    "pi.bin": "60c26482dd13495c8eef9881afb23d71ca1f6bff01aa096edc87d816443a4b19",
 }
 MERGED = "860b1f39f75ee509155003853457f9052c4461311b72dfeb504f93d93af9bd7a"
 PREDICTIONS = "6a2964e55a4769520455d65c0480fd28aeac5459033fd655e7c62d842f04752e"
@@ -65,31 +65,27 @@ def reference(w, rows, passes):
     return np.r_[a.ravel(), b.ravel()]
 
 
-def encode(models):
-    total = np.sum(models, axis=0, dtype=np.int64)
-    if total.min() < -32768 or total.max() > 32767:
-        raise OverflowError("Local sum exceeds int16")
-    return total.astype("<i2").tobytes()
+def message(codec, name, weights, mac=None, save=False):
+    if weights is None:
+        with open(name, "rb") as f:
+            packet = f.read(16384)
+    else:
+        packet = codec.encode(weights, mac)
+    if sha256(packet).hexdigest() != PACKETS[name]:
+        raise ValueError("Unexpected message for " + name)
+    decoded = codec.decode(packet, mac)
+    if weights is not None and not np.array_equal(decoded, weights):
+        raise ValueError("Round trip failed for " + name)
+    if save:
+        with open(name, "xb") as f:
+            f.write(packet)
+        print(name, len(packet), "bytes")
+    return decoded, len(packet)
 
 
-def decode(name, body):
-    if sha256(body).hexdigest() != PACKETS[name]:
-        raise ValueError("Unexpected packet for " + name)
-    return np.frombuffer(body, "<i2").astype(np.int64)
-
-
-def merge(packets):
-    # Feed the exact sums to train.py's final line. Divide by five models, once.
-    parts = [decode(name, body) for name, body in packets.items()]
-    env = dict(D=parts, map=lambda _, sums: sums)
-    merged = run_path(str(RULE), init_globals=env)["M"]
+def report(test, merged, sent, reply, peers=None, pooled=None):
     if sha256(merged.astype("<i4").tobytes()).hexdigest() != MERGED:
         raise ValueError("Merged weights differ")
-    return merged
-
-
-def report(test, packets, peers=None, pooled=None):
-    merged = merge(packets)
     x = np.column_stack((test[:, :64], np.full(len(test), 8, dtype=np.int64)))
     truth = test[:, 64]
 
@@ -103,52 +99,51 @@ def report(test, packets, peers=None, pooled=None):
     y = predict(merged)
     if sha256(y.astype("u1").tobytes()).hexdigest() != PREDICTIONS:
         raise ValueError("Predictions differ")
-    size = sum(map(len, packets.values()))
+    size = sent + reply
     old = 5 * merged.size * 4  # Five int32 models.
-    print(f"Weight bytes  {old:,} -> {size:,}  ({100 * (old - size) // old}% fewer)")
+    print(f"Mac {sent:,} + Pi {reply:,} = {size:,} bytes  ({100 * (old - size) // old}% fewer than {old:,})")
     if peers is not None:
         if not np.array_equal(merged, (sum(peers) + 2) // 5):
-            raise ValueError("Sums and five full models disagree")
+            raise ValueError("Messages and five full models disagree")
         p = np.array([predict(w) for w in peers])
         vote = np.array([(p == k).sum(0) for k in range(10)]).argmax(0)
         i = 665
         print("Digit", i + 1, "| guesses", *p[:, i], "| vote", vote[i],
               "| merged", y[i], "| label", truth[i])
         print("Best solo", max(map(hits, p)), "| vote", hits(vote), "| pooled", hits(predict(pooled)))
-    print("Merged", hits(y), "/", len(test), "| Mac and Pi weights and predictions match")
+    print(f"Merged {hits(y)} / {len(test)} | All {merged.size:,} weights and {len(y):,} predictions match")
 
 
 def main(args):
     if args not in ([], ["mac"], ["pi"], ["merge"]):
         sys.exit("Usage: python3 demo.py [mac | pi | merge]")
-    if args == ["merge"]:
-        packets = {}
-        for name in PACKETS:
-            with open(name, "rb") as f:
-                packets[name] = f.read(2421)
-        return report(dataset()[1], packets)
-
+    role = args[0] if args else "demo"
     train, test = dataset()
-    seed = np.array(list(shake_256(b"integer-relu-v1").digest(1210)), dtype=np.int64)
+    seed = shake_256(b"integer-relu-v1").digest(1210)
     rows = [(np.r_[row[:64], 8], int(row[64])) for row in train]
-    parent = reference((seed - 128) * 9, rows[:823], 3)
+    initial = (np.frombuffer(seed, "u1").astype(np.int64) - 128) * 9
+    parent = reference(initial, rows[:823], 3)
+    codec = Exchange(parent, rows[:823], seed)
     a, b = unpack(parent)
     # An empty group keeps the unused reduction integer while loading f.
     learn = run_path(str(RULE), init_globals=dict(A=a, B=b, D=[()]))["f"]
-    groups = [rows[823 + i::5] for i in range(5)]
-    if args:
-        role = args[0]
-        name = role + ".sum"
-        body = encode([learn(g) for g in groups[ROLES[role]]])
-        decode(name, body)
-        with open(name, "xb") as f:
-            f.write(body)
-        print(name, len(body), "bytes")
+
+    left = [learn(rows[823 + i::5]) for i in range(3)] if role in ("demo", "mac") else []
+    mac, sent = message(codec, "mac.bin", sum(left) if left else None, save=role == "mac")
+    if role == "mac":
         return
 
-    peers = [learn(g) for g in groups]
-    packets = {role + ".sum": encode(peers[s]) for role, s in ROLES.items()}
-    report(test, packets, peers, reference(parent, rows[823:], 2))
+    mean = None
+    if role in ("demo", "pi"):
+        right = [learn(rows[823 + i::5]) for i in (3, 4)]
+        # Use train.py's final line on two sums. Divide by five models, once.
+        env = dict(D=[mac, sum(right)], map=lambda _, sums: sums)
+        mean = run_path(str(RULE), init_globals=env)["M"]
+    merged, reply = message(codec, "pi.bin", mean, mac, save=role == "pi")
+    if role == "demo":
+        report(test, merged, sent, reply, left + right, reference(parent, rows[823:], 2))
+    else:
+        report(test, merged, sent, reply)
 
 
 if __name__ == "__main__":
